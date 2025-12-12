@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>動態寶可夢養成</title>
+    <style>
+        :root {
+            --primary-color: #3b4cca;
+            --secondary-color: #ffde00;
+            --danger-color: #cc0000;
+            --success-color: #4caf50;
+            --bg-color: #f0f2f5;
+            --text-color: #333;
+            --gameboy-frame: #a3a7b3;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        /* 遊戲機外殼 */
+        .game-container {
+            background-color: var(--gameboy-frame);
+            width: 360px;
+            padding: 25px;
+            border-radius: 20px 20px 40px 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3), inset 0 -5px 10px rgba(0,0,0,0.2);
+        }
+
+        /* 螢幕區域 */
+        .screen {
+            background-color: #c4d2ba; /* 復古Gameboy螢幕綠 */
+            border: 4px solid #4f535c;
+            border-radius: 8px;
+            padding: 15px;
+            box-shadow: inset 0 5px 10px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 狀態標題列 */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-weight: bold;
+            font-size: 0.9em;
+        }
+
+        /* 動態視圖核心區域 (Viewport) */
+        .viewport {
+            height: 180px;
+            background-color: rgba(255,255,255,0.3);
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            transition: all 0.5s ease; /* 關鍵：平滑過渡 */
+            overflow: hidden;
+        }
+
+        /* 寶可夢本體 (使用 Emoji 代替圖片) */
+        .monster-sprite {
+            font-size: 80px;
+            transition: transform 0.3s ease;
+            z-index: 2;
+        }
+
+        /* 狀態特效層 */
+        .effect-layer {
+            position: absolute;
+            font-size: 40px;
+            opacity: 0;
+            transition: all 0.3s;
+            z-index: 3;
+        }
+
+        /* --- 動態視圖狀態定義 (CSS State Machine) --- */
+        
+        /* 狀態：待機 (Idle) */
+        .viewport[data-state="idle"] .monster-sprite {
+            animation: gentle-bounce 2s infinite ease-in-out;
+        }
+
+        /* 狀態：訓練中 (Training) */
+        .viewport[data-state="training"] {
+            background-color: rgba(255, 87, 34, 0.4); /* 背景變紅 */
+        }
+        .viewport[data-state="training"] .monster-sprite {
+            animation: shake-hard 0.2s infinite;
+            filter: contrast(1.2);
+        }
+        .viewport[data-state="training"] .effect-layer::after {
+            content: '💢';
+            position: absolute;
+            top: -40px;
+            right: -30px;
+            opacity: 1;
+            animation: pop-in 0.3s forwards;
+        }
+
+        /* 狀態：進食中 (Eating) */
+        .viewport[data-state="eating"] {
+            background-color: rgba(139, 195, 74, 0.4); /* 背景變綠 */
+        }
+        .viewport[data-state="eating"] .monster-sprite {
+            transform: scale(1.2); /* 變大 */
+        }
+        .viewport[data-state="eating"] .effect-layer::before {
+            content: '🍎';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            opacity: 1;
+            animation: eat-food 1s forwards;
+        }
+
+        /* 狀態：睡覺 (Sleeping) */
+        .viewport[data-state="sleeping"] {
+            background-color: rgba(63, 81, 181, 0.5); /* 背景變深藍 */
+        }
+        .viewport[data-state="sleeping"] .monster-sprite {
+             filter: grayscale(0.8) brightness(0.8);
+             transform: scale(0.9) rotate(5deg);
+        }
+        .viewport[data-state="sleeping"] .effect-layer::after {
+            content: '💤';
+            position: absolute;
+            top: -40px;
+            right: -20px;
+            opacity: 1;
+            animation: float-up 2s infinite;
+        }
+
+        /* 狀態：進化 (Evolving) */
+        .viewport[data-state="evolving"] {
+             animation: evolution-flash 2s infinite;
+        }
+        .viewport[data-state="evolving"] .monster-sprite {
+             animation: evolution-spin 2s infinite;
+        }
+
+        /* --- 數值顯示區域 --- */
+        .stats-panel {
+            margin-top: 15px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        .stat-item {
+            background: rgba(255,255,255,0.5);
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.8em;
+        }
+        .progress-bar {
+            height: 8px;
+            background: #ddd;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 2px;
+        }
+        .progress-fill {
+            height: 100%;
+            background: var(--primary-color);
+            width: 50%;
+            transition: width 0.5s ease;
+        }
+        .fill-hp { background: var(--danger-color); }
+        .fill-exp { background: var(--secondary-color); }
+        .fill-hunger { background: #e91e63; }
+        .fill-energy { background: var(--success-color); }
+
+        /* --- 控制按鈕區域 --- */
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            justify-content: space-around;
+        }
+        .btn {
+            background: #f0f0f0;
+            border: 2px solid #4f535c;
+            padding: 10px 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 2px 2px 0 #4f535c;
+            transition: all 0.1s;
+            flex: 1;
+            margin: 0 5px;
+            text-align: center;
+        }
+        .btn:active:not(:disabled) {
+            transform: translate(2px, 2px);
+            box-shadow: none;
+        }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .btn-train { background: #ffcccb; color: #d32f2f; }
+        .btn-feed { background: #c8e6c9; color: #388e3c; }
+        .btn-rest { background: #bbdefb; color: #1976d2; }
+
+        /* --- 動畫定義 (Keyframes) --- */
+        @keyframes gentle-bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        @keyframes shake-hard {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            25% { transform: translate(-2px, -1px) rotate(-2deg); }
+            50% { transform: translate(2px, 1px) rotate(2deg); }
+            75% { transform: translate(-1px, -2px) rotate(-1deg); }
+            100% { transform: translate(1px, -1px) rotate(0deg); }
+        }
+        @keyframes pop-in {
+            0% { transform: scale(0); opacity: 0; }
+            80% { transform: scale(1.2); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes eat-food {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+        }
+        @keyframes float-up {
+            0% { transform: translateY(0); opacity: 0; }
+            50% { opacity: 1; }
+            100% { transform: translateY(-30px); opacity: 0; }
+        }
+        @keyframes evolution-flash {
+            0%, 100% { background-color: white; }
+            50% { background-color: var(--secondary-color); }
+        }
+        @keyframes evolution-spin {
+            0% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+            50% { transform: scale(0.5) rotate(720deg); filter: brightness(10); }
+            100% { transform: scale(1.2) rotate(1440deg); filter: brightness(1); }
+        }
+
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <div class="screen">
+        <div class="header">
+            <div id="monster-name">未知的蛋</div>
+            <div>LV. <span id="monster-lv">1</span></div>
+        </div>
+
+        <div class="viewport" id="main-viewport" data-state="idle">
+            <div class="monster-sprite" id="monster-sprite">🥚</div>
+            <div class="effect-layer"></div>
+        </div>
+
+        <div class="stats-panel">
+            <div class="stat-item">
+                <div>HP <span id="val-hp">100</span>/100</div>
+                <div class="progress-bar"><div class="progress-fill fill-hp" id="fill-hp" style="width: 100%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div>經驗 <span id="val-exp">0</span>/100</div>
+                <div class="progress-bar"><div class="progress-fill fill-exp" id="fill-exp" style="width: 0%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div>飽食 <span id="val-hunger">80</span>/100</div>
+                <div class="progress-bar"><div class="progress-fill fill-hunger" id="fill-hunger" style="width: 80%"></div></div>
+            </div>
+            <div class="stat-item">
+                <div>精力 <span id="val-energy">80</span>/100</div>
+                <div class="progress-bar"><div class="progress-fill fill-energy" id="fill-energy" style="width: 80%"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button class="btn btn-train" id="btn-train" onclick="actions.train()">⚔️ 訓練</button>
+        <button class="btn btn-feed" id="btn-feed" onclick="actions.feed()">🍎 餵食</button>
+        <button class="btn btn-rest" id="btn-rest" onclick="actions.rest()">💤 休息</button>
+    </div>
+</div>
+
+<script>
+    // --- 1. 遊戲狀態數據 (Game State Data) ---
+    const gameState = {
+        monster: {
+            name: "神秘的蛋",
+            stage: 1, // 1: 蛋, 2: 幼年體, 3: 成熟體
+            lv: 1,
+            hp: 100,
+            maxHp: 100,
+            exp: 0,
+            maxExp: 100,
+            hunger: 80, // 越高越飽
+            energy: 80  // 越高越有精神
+        },
+        // 當前視圖狀態 (決定顯示什麼動畫/背景)
+        viewState: "idle", // idle, training, eating, sleeping, evolving
+        isBusy: false // 用於防止重複點擊
+    };
+
+    // 寶可夢形態定義
+    const monsterForms = {
+        1: { name: "神秘的蛋", sprite: "🥚" },
+        2: { name: "小火龍寶寶", sprite: "🦖" },
+        3: { name: "噴火龍", sprite: "🐉" }
+    };
+
+    // --- 2. DOM 元素獲取 ---
+    const dom = {
+        name: document.getElementById('monster-name'),
+        lv: document.getElementById('monster-lv'),
+        sprite: document.getElementById('monster-sprite'),
+        viewport: document.getElementById('main-viewport'),
+        valHp: document.getElementById('val-hp'),
+        fillHp: document.getElementById('fill-hp'),
+        valExp: document.getElementById('val-exp'),
+        fillExp: document.getElementById('fill-exp'),
+        valHunger: document.getElementById('val-hunger'),
+        fillHunger: document.getElementById('fill-hunger'),
+        valEnergy: document.getElementById('val-energy'),
+        fillEnergy: document.getElementById('fill-energy'),
+        btns: {
+            train: document.getElementById('btn-train'),
+            feed: document.getElementById('btn-feed'),
+            rest: document.getElementById('btn-rest'),
+        }
+    };
+
+    // --- 3. 核心：動態視圖更新 (Dynamic View Updater) ---
+    // 這個函數負責將數據狀態同步到畫面上
+    function updateView() {
+        const m = gameState.monster;
+
+        // 更新文字和數值
+        dom.name.textContent = m.name;
+        dom.lv.textContent = m.lv;
+        dom.valHp.textContent = m.hp;
+        dom.valExp.textContent = m.exp;
+        dom.valHunger.textContent = m.hunger;
+        dom.valEnergy.textContent = m.energy;
+
+        // 更新進度條
+        dom.fillHp.style.width = `${(m.hp / m.maxHp) * 100}%`;
+        dom.fillExp.style.width = `${(m.exp / m.maxExp) * 100}%`;
+        dom.fillHunger.style.width = `${m.hunger}%`;
+        dom.fillEnergy.style.width = `${m.energy}%`;
+
+        // 更新寶可夢形象
+        dom.sprite.textContent = monsterForms[m.stage].sprite;
+
+        // 關鍵：切換視圖狀態 (觸發 CSS 動畫和背景變化)
+        dom.viewport.setAttribute('data-state', gameState.viewState);
+
+        // 根據狀態啟用/禁用按鈕
+        dom.btns.train.disabled = gameState.isBusy || m.energy < 20 || m.hunger < 20;
+        dom.btns.feed.disabled = gameState.isBusy || m.hunger >= 100;
+        dom.btns.rest.disabled = gameState.isBusy || m.energy >= 100;
+    }
+
+    // 輔助函數：設置臨時狀態，然後返回待機
+    function setTemporaryState(state, duration = 2000) {
+        gameState.isBusy = true;
+        gameState.viewState = state;
+        updateView();
+
+        setTimeout(() => {
+            gameState.isBusy = false;
+            gameState.viewState = "idle";
+            updateView();
+            checkEvolution(); // 動作結束後檢查是否進化
+        }, duration);
+    }
+
+    // 輔助函數：數值限制
+    function clamp(num, min, max) {
+        return Math.min(Math.max(num, min), max);
+    }
+
+    // --- 4. 遊戲行為邏輯 (Game Actions) ---
+    const actions = {
+        train: () => {
+            const m = gameState.monster;
+            if (m.energy < 20 || m.hunger < 20) return;
+
+            m.exp = clamp(m.exp + 30, 0, m.maxExp);
+            m.energy = clamp(m.energy - 20, 0, 100);
+            m.hunger = clamp(m.hunger - 20, 0, 100);
+            m.hp = clamp(m.hp - 5, 0, m.maxHp);
+            
+            setTemporaryState("training", 1500);
+        },
+        feed: () => {
+            const m = gameState.monster;
+            if (m.hunger >= 100) return;
+
+            m.hunger = clamp(m.hunger + 30, 0, 100);
+            m.energy = clamp(m.energy + 5, 0, 100);
+            m.hp = clamp(m.hp + 10, 0, m.maxHp);
+
+            setTemporaryState("eating", 1500);
+        },
+        rest: () => {
+            const m = gameState.monster;
+            if (m.energy >= 100) return;
+
+            m.energy = clamp(m.energy + 50, 0, 100);
+            m.hp = clamp(m.hp + 20, 0, m.maxHp);
+            m.hunger = clamp(m.hunger - 10, 0, 100);
+
+            setTemporaryState("sleeping", 3000);
+        }
+    };
+
+    // --- 5. 進化系統 ---
+    function checkEvolution() {
+        const m = gameState.monster;
+        if (m.exp >= m.maxExp && m.stage < 3) {
+            gameState.isBusy = true;
+            gameState.viewState = "evolving";
+            updateView();
+
+            // 進化動畫持續 2.5 秒
+            setTimeout(() => {
+                m.stage++;
+                m.lv++;
+                m.exp = 0;
+                m.maxExp = m.maxExp * 1.5; // 下一級需要更多經驗
+                m.name = monsterForms[m.stage].name;
+                m.hp = m.maxHp; // 進化回滿血
+                
+                gameState.viewState = "idle";
+                gameState.isBusy = false;
+                updateView();
+                alert(`恭喜！你的寶可夢進化成了 ${m.name}！`);
+            }, 2500);
+        }
+    }
+
+    // --- 6. 遊戲循環 (隨時間變化) ---
+    setInterval(() => {
+        if (!gameState.isBusy && gameState.viewState === 'idle') {
+            gameState.monster.hunger = clamp(gameState.monster.hunger - 2, 0, 100);
+            gameState.monster.energy = clamp(gameState.monster.energy - 1, 0, 100);
+            updateView();
+        }
+    }, 5000); // 每 5 秒降低一點飽食度和精力
+
+    // 初始化遊戲
+    updateView();
+
+</script>
+</body>
+</html>
